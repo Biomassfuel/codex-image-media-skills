@@ -1,9 +1,9 @@
 {
-  "schema": 3,
-  "updated": "2026-10-24",
+  "schema": 4,
+  "updated": "2026-11-27",
   "notes": [
     "Allowed values only. The client rejects anything outside these lists, so a caller picks from options instead of inventing parameters.",
-    "The size menu is exactly these 12 canvases; auto is intentionally not offered as a size. Omit --size only when the provider default is explicitly wanted.",
+    "The GPT pixel size menu is exactly these 12 canvases; auto is intentionally not offered as a size. Omit --size only when the provider default is explicitly wanted.",
     "Menu labels follow the product UI: 2048x... is 2K; 2560x... and 3840x... are 4K.",
     "source=observed means the value came from a real response; source=documented means it follows the GPT Image compatible contract and has not been individually confirmed against this relay.",
     "size_reliability values: observed = some canvases confirmed on this relay; documented = contract only; ignored = observed to ignore the size parameter; fixed = one native canvas.",
@@ -123,6 +123,131 @@
         "mode": "enum",
         "values": ["png", "jpeg", "webp"],
         "default": null
+      }
+    },
+    "gpt-image-2.6": {
+      "label": "GPT Image 2.6",
+      "source": "documented",
+      "edit": true,
+      "size_reliability": "observed",
+      "size_note": "2026-11-27: one generation at 1024x1024 with auto quality returned 1024x1024. Other canvases and editing parameters were not verified in this test.",
+      "size": {
+        "mode": "enum",
+        "values": ["1024x1024", "1536x1024", "1024x1536", "1792x1024", "1024x1792", "2048x2048", "2048x1152", "1152x2048", "2560x1440", "1440x2560", "3840x2160", "2160x3840"],
+        "verified": ["1024x1024"],
+        "default": "1024x1024"
+      },
+      "quality": {
+        "mode": "enum",
+        "values": ["auto", "low", "medium", "high"],
+        "default": "auto"
+      },
+      "background": {
+        "mode": "enum",
+        "values": ["auto", "opaque", "transparent"],
+        "default": null
+      },
+      "output_format": {
+        "mode": "enum",
+        "values": ["png", "jpeg", "webp"],
+        "default": null
+      }
+    },
+    "gpt-image-2.6-flare": {
+      "label": "GPT Image 2.6 Flare",
+      "source": "documented",
+      "edit": true,
+      "size_reliability": "observed",
+      "size_note": "2026-11-27: one generation at 1024x1024 with auto quality returned 1024x1024. Other canvases and editing parameters were not verified in this test.",
+      "size": {
+        "mode": "enum",
+        "values": ["1024x1024", "1536x1024", "1024x1536", "1792x1024", "1024x1792", "2048x2048", "2048x1152", "1152x2048", "2560x1440", "1440x2560", "3840x2160", "2160x3840"],
+        "verified": ["1024x1024"],
+        "default": "1024x1024"
+      },
+      "quality": {
+        "mode": "enum",
+        "values": ["auto", "low", "medium", "high"],
+        "default": "auto"
+      },
+      "background": {
+        "mode": "enum",
+        "values": ["auto", "opaque", "transparent"],
+        "default": null
+      },
+      "output_format": {
+        "mode": "enum",
+        "values": ["png", "jpeg", "webp"],
+        "default": null
+      }
+    },
+    "gpt-image-2.6-sunburst": {
+      "label": "GPT Image 2.6 Sunburst",
+      "source": "documented",
+      "edit": true,
+      "size_reliability": "observed",
+      "size_note": "2026-11-27: one generation at 1024x1024 with auto quality returned 1024x1024. Other canvases and editing parameters were not verified in this test.",
+      "size": {
+        "mode": "enum",
+        "values": ["1024x1024", "1536x1024", "1024x1536", "1792x1024", "1024x1792", "2048x2048", "2048x1152", "1152x2048", "2560x1440", "1440x2560", "3840x2160", "2160x3840"],
+        "verified": ["1024x1024"],
+        "default": "1024x1024"
+      },
+      "quality": {
+        "mode": "enum",
+        "values": ["auto", "low", "medium", "high"],
+        "default": "auto"
+      },
+      "background": {
+        "mode": "enum",
+        "values": ["auto", "opaque", "transparent"],
+        "default": null
+      },
+      "output_format": {
+        "mode": "enum",
+        "values": ["png", "jpeg", "webp"],
+        "default": null
+      }
+    },
+    "grok-imagine-image": {
+      "label": "Grok Imagine Image",
+      "protocol": "grok-image",
+      "source": "documented",
+      "edit": true,
+      "max_reference_images": 1,
+      "size_note": "2026-11-27: requested 1:1 at 1k, received 1248x832 (3:2). The relay may not honor the aspect ratio.",
+      "aspect_ratio": {
+        "mode": "enum",
+        "values": ["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20"],
+        "default": "auto"
+      },
+      "resolution": {
+        "mode": "enum",
+        "values": ["1k", "2k"],
+        "default": "1k"
+      }
+    },
+    "grok-imagine-image-2.0": {
+      "label": "Grok Imagine Image 2.0",
+      "protocol": "grok-image",
+      "source": "documented",
+      "edit": true,
+      "max_reference_images": 5,
+      "size_note": "2026-11-27: requested 1:1 at 1k, received 1248x832 (3:2). The relay may not honor the aspect ratio.",
+      "aspect_ratio": {
+        "mode": "enum",
+        "values": ["auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20", "21:9", "5:2"],
+        "default": "auto"
+      },
+      "resolution": {
+        "mode": "enum",
+        "values": ["1k", "2k"],
+        "default": "1k"
+      },
+      "quality": {
+        "mode": "enum",
+        "values": ["auto", "low", "medium"],
+        "default": "auto"
       }
     }
   }

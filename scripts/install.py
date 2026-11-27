@@ -13,6 +13,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 from uuid import uuid4
 
 
@@ -133,10 +134,17 @@ def _publish(staging: Path, target: Path, force: bool) -> Path | None:
         backup = _backup_name(target)
         target.rename(backup)
     try:
-        # Recheck after preparing the backup; never deliberately replace a newly appeared target.
-        if _exists(target):
-            raise InstallError(f"Installation target appeared during installation: {target}")
-        staging.rename(target)
+        # Windows skill watchers may briefly hold staging files without delete sharing.
+        for delay in (0.05, 0.15, 0.4, 1.0, 2.0, 0):
+            if _exists(target):
+                raise InstallError(f"Installation target appeared during installation: {target}")
+            try:
+                staging.rename(target)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) not in {5, 32} or not delay:
+                    raise
+                time.sleep(delay)
     except (OSError, InstallError) as error:
         if backup is not None:
             if _exists(target):

@@ -71,6 +71,62 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertNotEqual(process.returncode, 0, process.stdout)
         self.assertIn(expected, process.stderr)
 
+    def test_grok_capabilities_and_required_flags(self):
+        for model in ("grok-imagine-image", "grok-imagine-image-2.0"):
+            modern = model.endswith("2.0")
+            data = json.loads(self.run_cli("choices", "--model", model).stdout)
+            self.assertEqual(data["size"]["options"], [])
+            self.assertEqual([o["value"] for o in data["resolution"]["options"]], ["1k", "2k"])
+            self.assertEqual("5:2" in [o["value"] for o in data["aspect_ratio"]["options"]], modern)
+            self.assertEqual([o["value"] for o in data["quality"]["options"]], ["auto", "low", "medium"] if modern else [])
+            cmd = ["image", "--model", model, "--prompt", "circle"]
+            err = self.run_cli(*cmd, "--dry-run", unattended=False).stderr
+            self.assertIn("--aspect-ratio, --resolution", err)
+            self.assertEqual("--quality" in err, modern)
+            self.rejects("does not accept --size", *cmd, "--size", "1024x1024")
+            self.rejects("--quality", *cmd, "--quality", "high")
+            self.rejects("--resolution", *cmd, "--resolution", "4k")
+            body = self.body(*cmd, "--resolution", "1K", "--aspect-ratio", "1:1")
+            self.assertNotIn("size", body)
+            self.assertEqual(body["resolution"], "1k")
+        self.rejects("--aspect-ratio", "image", "--model", "gpt-image-2.6", "--prompt", "circle", "--aspect-ratio", "16:9")
+
+    def test_gpt_26_generation_and_multipart_edit(self):
+        for model in ("gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"):
+            cmd = ["image", "--model", model, "--size", "1024x1024", "--quality", "auto", "--prompt", "a cup"]
+            self.assertEqual(self.body(*cmd), {"model": model, "size": "1024x1024", "quality": "auto", "prompt": "a cup", "n": 1})
+            with tempfile.TemporaryDirectory() as tmp, relay(lambda _: reply_json({"data": [{"b64_json": base64.b64encode(PNG).decode()}]})) as (base, requests):
+                ref = Path(tmp) / "input.png"
+                ref.write_bytes(PNG)
+                run = self.run_cli(*cmd, "--image", str(ref), "--output-dir", tmp, base=base)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(requests[0].path, "/v1/images/edits")
+                self.assertIn(("image", "input.png", PNG), requests[0].parts())
+
+    def test_grok_reports_aspect_mismatch(self):
+        result = self.generate("image", "--model", "grok-imagine-image", "--prompt", "circle", "--aspect-ratio", "16:9", "--resolution", "1k")
+        self.assertIn("16:9", result["warnings"][0])
+
+    def test_grok_edit_json_wire_and_image_delivery(self):
+        encoded = base64.b64encode(PNG).decode()
+        with tempfile.TemporaryDirectory() as tmp, relay(lambda _: reply_json({"data": [{"b64_json": encoded}]})) as (base, requests):
+            ref = Path(tmp) / "input.png"
+            ref.write_bytes(PNG)
+            for model, count in [("grok-imagine-image", 1), ("grok-imagine-image-2.0", 5)]:
+                cmd = ["image", "--model", model, "--prompt", "circle"]
+                refs = ["--image", str(ref)] * count
+                run = self.run_cli(*cmd, *refs, "--output-dir", tmp, base=base)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(Path(json.loads(run.stdout)["files"][0]).read_bytes(), PNG)
+                req = requests[-1]
+                self.assertEqual(req.path, "/v1/images/edits")
+                self.assertIn("application/json", req.headers["content-type"])
+                expected = {"type": "image_url", "url": "data:image/png;base64," + encoded}
+                self.assertEqual(req.json()["image" if count == 1 else "images"], expected if count == 1 else [expected] * count)
+                self.rejects("up to", *cmd, *refs, "--image", str(ref))
+                self.rejects("no --mask", *cmd, *refs, "--mask", str(ref))
+                self.assertNotIn(encoded, self.run_cli(*cmd, *refs, "--dry-run").stdout)
+
     def test_catalog_lists_models_sorted_with_their_allowed_values(self):
         process = self.run_cli("catalog")
         self.assertEqual(process.returncode, 0, process.stderr)
@@ -97,13 +153,13 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stderr)
         data = json.loads(process.stdout)
         self.assertTrue(data["cataloged"])
-        self.assertEqual(data["menu_version"], "2026-10-24.4")
+        self.assertEqual(data["menu_version"], "2026-11-27.1")
         self.assertFalse(data["model_required"])
         self.assertEqual([option["id"] for option in data["prompt"]["options"]], ["original", "optimized-1", "optimized-2", "optimized-3"])
         self.assertTrue(data["prompt"]["options"][1]["recommended"])
         self.assertFalse(data["prompt"]["options"][0]["recommended"])
-        self.assertEqual([option["id"] for option in data["model_options"]], ["gpt-image-2.5", "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst"])
-        self.assertEqual([option["size_count"] for option in data["model_options"]], [12, 12, 12, 12])
+        self.assertEqual([option["id"] for option in data["model_options"]], ["gpt-image-2.5", "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "grok-imagine-image", "grok-imagine-image-2.0"])
+        self.assertEqual([option["size_count"] for option in data["model_options"]], [12] * 7 + [0, 0])
         self.assertTrue(data["model_options"][0]["recommended"])
         self.assertEqual(data["model_options"][1]["size_reliability"], "observed")
         self.assertTrue(data["supplement"]["free_text"])
@@ -131,10 +187,10 @@ class ModelCatalogTests(unittest.TestCase):
         process = self.run_cli("choices")
         self.assertEqual(process.returncode, 0, process.stderr)
         data = json.loads(process.stdout)
-        self.assertEqual(data["menu_version"], "2026-10-24.4")
+        self.assertEqual(data["menu_version"], "2026-11-27.1")
         self.assertTrue(data["model_required"])
         self.assertIsNone(data["model"])
-        self.assertEqual(len(data["model_options"]), 4)
+        self.assertEqual(len(data["model_options"]), 9)
         self.assertEqual(data["size"]["mode"], "pending")
         selected = self.run_cli("choices", "--model", "gpt-image-2.5")
         self.assertEqual(selected.returncode, 0, selected.stderr)
@@ -244,7 +300,7 @@ class ModelCatalogTests(unittest.TestCase):
         self.assertEqual(process.returncode, 0, process.stderr)
         data = json.loads(process.stdout)
         self.assertIn("gpt-image-2", data["catalog_models"])
-        self.assertEqual(data["menu_version"], "2026-10-24.4")
+        self.assertEqual(data["menu_version"], "2026-11-27.1")
 
     def generate(self, *args):
         with relay(lambda request: reply_json({"data": [{"b64_json": base64.b64encode(PNG).decode()}]})) as (base, requests):

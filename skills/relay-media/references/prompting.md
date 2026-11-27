@@ -1,6 +1,6 @@
 # Prompt guide
 
-Use this guide with the `choices` command. The image menu asks for a model, four prompt versions (the user's original wording plus three optimized directions), all resolutions, quality, and an optional supplement. The user replies with numbers or a short phrase; never ask them to paste or rewrite a prompt.
+Use this guide with the `choices` command. The image menu asks for a model, four prompt versions (the user's original wording plus three optimized directions), all model-specific framing/resolution choices, quality if supported, and an optional supplement. The user replies with numbers or a short phrase; never ask them to paste or rewrite a prompt.
 
 ## The 3 + 1 menu
 
@@ -90,7 +90,7 @@ In the menu, show one short line per version, for example:
 3. 优化 C｜商业成片 — 留出文案空间，适合海报/电商/社媒
 ```
 
-The full menu also asks for the model, all resolutions, quality and the optional supplement. Do not shorten the resolution list to a few "suitable" sizes; show every option and mark a recommendation only.
+The full menu also asks for the model, all model-specific framing/resolution choices, quality if supported and the optional supplement. Do not shorten the resolution list to a few "suitable" sizes; show every option and mark a recommendation only.
 
 After the user chooses, show the full selected prompt in a short quote block, then generate. Do not ask the user to copy it into a file or paste it back.
 

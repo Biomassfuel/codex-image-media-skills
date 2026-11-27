@@ -10,12 +10,12 @@ The base can include a prefix, e.g. `https://example.com/proxy/v1`. A missing `/
 | --- | --- | --- |
 | Account models | `GET /v1/models` | Expects `data[].id` |
 | Text to image | `POST /v1/images/generations` | JSON |
-| Image edit | `POST /v1/images/edits` | Multipart; one `image` or repeated `image[]`, optional `mask` |
+| Image edit | `POST /v1/images/edits` | GPT multipart; one `image` or repeated `image[]`, optional `mask`; Grok JSON `image` (single) or 2.0 `images` (multiple) |
 | Video creation | `POST /v1/videos` | JSON or multipart |
 | Video status | `GET /v1/videos/{id}` | JSON |
 | Video content | `GET /v1/videos/{id}/content` | Binary or redirect |
 
-Image results support `data[].b64_json` and `data[].url`. No `response_format` is sent by default because GPT Image endpoints return base64 and some providers reject that parameter; use `--extra-json` for a relay requiring it.
+Image results support `data[].b64_json` and `data[].url`. Grok requests `b64_json`; for GPT no `response_format` is sent by default because GPT Image endpoints return base64 and some providers reject that parameter; use `--extra-json` for a relay requiring it.
 
 Streaming, chat-completions-based images, `/v1/video/generations`, Gemini-native requests and other task routes need another adapter. A different model ID does not translate an incompatible protocol.
 
@@ -45,3 +45,5 @@ This is a relay video integration. The historical OpenAI Videos schema is a prot
 - Historical video object: https://developers.openai.com/api/reference/resources/videos/methods/retrieve
 
 These describe HTTP shapes, not relay permissions or commercial terms.
+
+Grok still image adapters follow the [image API](https://docs.x.ai/developers/model-capabilities/images/generation) and [editing API](https://docs.x.ai/developers/model-capabilities/images/multi-image-editing). Do not infer relay access from these upstream contracts.

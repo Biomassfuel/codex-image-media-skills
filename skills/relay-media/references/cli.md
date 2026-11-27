@@ -27,7 +27,7 @@ Global `--no-proxy` ignores system and environment proxies for this invocation, 
 `catalog` reads `references/model-catalog.json` and prints every cataloged image model with the options it accepts. It needs no key and no network, so it is safe to run before asking the user anything.
 
 - `size.mode: enum` — the value must be one of `size.values`; anything else exits 1 with the allowed list.
-- `size.mode: fixed` — the model always returns `value`, so `--size` is rejected rather than silently ignored. None of the four current models uses fixed mode; all four expose the 12-size menu.
+- `size.mode: fixed` — the model always returns `value`, so `--size` is rejected rather than silently ignored. None of the current models uses fixed mode; the seven GPT models expose the 12-size menu.
 - A model absent from the catalog rejects any of the option flags unless `--allow-unverified` is passed.
 - Omitting an option sends no field and leaves the choice to the provider. A `default` in the catalog is guidance for the chooser, not a value the client injects.
 
@@ -62,7 +62,7 @@ Fields:
 - `quality.options` — the model's exact values with labels and a recommended default.
 - `reply_hint` — the order in which the user can reply with numbers.
 
-`--model` resolves `image2` to `gpt-image-2`. All four current models return `size.mode: enum` with 12 options; a future fixed-size model would return `size.mode: fixed` with no options. A model absent from the catalog returns `size.mode: unknown`; only a prompt can be sent to it. `menu_version` lets a caller detect a stale cached skill.
+`--model` resolves `image2` to `gpt-image-2`. All seven GPT models return `size.mode: enum` with 12 options; a future fixed-size model would return `size.mode: fixed` with no options. A model absent from the catalog returns `size.mode: unknown`; only a prompt can be sent to it. `menu_version` lets a caller detect a stale cached skill.
 
 ## Images
 
@@ -122,3 +122,5 @@ Image/video/status/download commands accept `--output-dir` (default `outputs`), 
 - Prompts and signed URLs may appear in metadata. Keep them local; the repository ignores generated outputs.
 
 Success and pending jobs exit 0; pending results include `pending: true` and a task ID. Errors emit JSON on stderr and exit 1; invalid arguments exit 2; interrupts exit 130. The poll deadline is separate from each request's `--timeout`. No HTTP request is automatically retried. A creation timeout can be ambiguous; inspect task history before resubmitting. Downloads recalculate authorization on each redirect so external media hosts do not receive the relay key.
+
+Grok image commands use `--aspect-ratio` and `--resolution 1k|2k` instead of `--size`. Use `choices --model <id>` for the full list. Only 2.0 takes `--quality auto|low|medium`. Both support JSON edits from local PNG, JPEG or WebP references using `--image` (one for 1.0, up to five for 2.0); neither supports `--mask`.

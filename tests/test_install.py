@@ -112,6 +112,23 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((target / "personal.txt").read_text(encoding="utf-8"), "keep this")
         self.assertEqual(list(self.destination.iterdir()), [target])
 
+    def test_transient_windows_staging_lock_retries_without_losing_backup(self):
+        self.make_existing()
+        rename = Path.rename
+        attempts = []
+        def transient(path, target):
+            if ".staging-" in path.name and not attempts:
+                attempts.append(path)
+                error = PermissionError("temporary lock")
+                error.winerror = 32
+                raise error
+            return rename(path, target)
+        with mock.patch.object(Path, "rename", transient), mock.patch.object(installer.time, "sleep") as sleep:
+            result = installer.install(self.source, self.destination, force=True)
+        sleep.assert_called_once()
+        self.assertTrue((result.target / "SKILL.md").is_file())
+        self.assertTrue((result.backup / "personal.txt").is_file())
+
     def test_failed_copy_keeps_original_and_removes_own_staging(self) -> None:
         target = self.make_existing()
         with mock.patch.object(installer.shutil, "copy2", side_effect=OSError("simulated copy failure")):

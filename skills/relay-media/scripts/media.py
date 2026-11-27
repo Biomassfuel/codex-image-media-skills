@@ -25,11 +25,10 @@ import uuid
 
 
 IMAGE_ALIASES = {"image2": "gpt-image-2"}
-IMAGE_MODELS = ("gpt-image-2", "gpt-image-2.5", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst")
 DEFAULT_IMAGE_MODEL = "gpt-image-2.5"
-MENU_VERSION = "2026-10-24.4"
+MENU_VERSION = "2026-11-27.1"
 CATALOG_FILE = Path(__file__).resolve().parent.parent / "references" / "model-catalog.json"
-IMAGE_OPTIONS = ("size", "quality", "background", "output_format")
+IMAGE_OPTIONS = ("size", "quality", "background", "output_format", "aspect_ratio", "resolution")
 PROMPT_MODES = (
     {
         "id": "original",
@@ -80,7 +79,9 @@ SIZE_TIERS = {
     "3840x2160": "4K",
     "2160x3840": "4K",
 }
-MODEL_ORDER = ("gpt-image-2.5", "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst")
+MODEL_ORDER = ("gpt-image-2.5", "gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst",
+               "gpt-image-2.6", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst",
+               "grok-imagine-image", "grok-imagine-image-2.0")
 MODEL_ROLES = {
     "gpt-image-2.5": ("画质优先", "Quality first"),
     "gpt-image-2": ("精确尺寸优先", "Exact canvas first"),
@@ -266,6 +267,8 @@ class Client:
             detail = exc.read(4096).decode("utf-8", errors="replace")
             detail = str(redact(detail, self.key))[:1500]
             suffix = " Creation was not retried; check the provider before submitting again." if method == "POST" else ""
+            if method == "POST" and path.startswith("images/") and (exc.code in {401, 403, 404} or "model" in detail.lower()):
+                suffix += " Check the selected model with 'models' using the same API key and relay group."
             raise MediaError(f"HTTP {exc.code}: {detail}.{suffix}") from exc
         except (http.client.HTTPException, urllib.error.URLError, TimeoutError, OSError) as exc:
             suffix = " Creation was not retried; the provider may already have accepted it." if method == "POST" else ""
@@ -493,6 +496,9 @@ def model_option(model_id: str, profile: dict, selected: str, lang: str) -> dict
     size_spec = option_spec(profile, "size")
     quality_spec = option_spec(profile, "quality")
     role = MODEL_ROLES.get(model_id, ("", ""))[0 if lang == "zh" else 1]
+    if not role:
+        labels = ("比例与分辨率", "Aspect ratio and resolution") if profile.get("protocol") == "grok-image" else ("像素画布", "Pixel canvas")
+        role = labels[0 if lang == "zh" else 1]
     return {
         "id": model_id,
         "label": profile.get("label", model_id),
@@ -591,6 +597,7 @@ def choices_payload(catalog: dict, model: str | None, lang: str) -> dict:
             option = {"index": index, **size_option(value)}
             orientation = option.get("orientation")
             option["orientation_label"] = (ORIENTATION_TEXT[orientation][0 if zh else 1] if orientation in ORIENTATION_TEXT else "")
+            option["verified"] = value in (size_spec.get("verified") or [])
             option["recommended"] = value == default
             options.append(option)
         pages = [list(range(start, min(start + 4, len(options) + 1))) for start in range(1, len(options) + 1, 4)]
@@ -628,6 +635,16 @@ def choices_payload(catalog: dict, model: str | None, lang: str) -> dict:
         if zh
         else "Reply with model, prompt, size and quality numbers in order, e.g. 1 1 7 1; append extra requirements or say \"none\"."
     )
+    if isinstance(profile, dict) and profile.get("protocol") == "grok-image":
+        order = ["model", "prompt", "supplement", "aspect_ratio", "resolution"]
+        for name in ("aspect_ratio", "resolution"):
+            spec = option_spec(profile, name)
+            result[name] = {"mode": spec["mode"], "default": spec["default"], "options": [
+                {"index": i, "value": v, "label": v, "recommended": v == spec["default"]}
+                for i, v in enumerate(spec["values"], 1)]}
+        result["aspect_ratio"]["note"] = profile.get("size_note", "")
+        result["selection_order"] = order + (["quality"] if quality_mode == "enum" else [])
+        result["reply_hint"] = "选择宽高比、分辨率；仅在列出时选择画质。" if zh else "Choose aspect ratio and resolution, then quality if listed."
     return result
 
 
@@ -709,11 +726,8 @@ def image_payload(args) -> tuple[str, dict, list]:
     model = IMAGE_ALIASES.get(requested, requested)
     profile = profiles.get(model)
     if profile is not None and not unattended:
-        missing = []
-        if option_spec(profile, "size").get("mode") == "enum" and not args.size:
-            missing.append("--size")
-        if option_spec(profile, "quality").get("mode") == "enum" and not args.quality:
-            missing.append("--quality")
+        missing = ["--" + name.replace("_", "-") for name in ("size", "aspect_ratio", "resolution", "quality")
+                   if option_spec(profile, name).get("mode") == "enum" and not getattr(args, name)]
         if missing:
             raise MediaError(
                 "missing_selection: " + ", ".join(missing) + ". Ask the user to choose from the full "
@@ -735,10 +749,27 @@ def image_payload(args) -> tuple[str, dict, list]:
             value = chosen_value(profile, name, model, getattr(args, name))
             if value is not None:
                 fields[name] = value
-    fields.update(extra_fields(args.extra_json, {"model", "prompt", "n", "size", "quality", "background", "output_format", "image", "image[]", "mask"}))
+    fields.update(extra_fields(args.extra_json, {"model", "prompt", "n", *IMAGE_OPTIONS, "image", "images", "image[]", "mask"}))
     images = [local_file(value) for value in args.image]
     if args.mask and not images:
         raise MediaError("--mask requires at least one --image.")
+    if profile and profile.get("protocol") == "grok-image":
+        if args.mask or len(images) > profile["max_reference_images"]:
+            raise MediaError(f"{model} accepts up to {profile['max_reference_images']} reference image(s) and no --mask.")
+        fields.setdefault("response_format", "b64_json")
+        refs = []
+        for path in images:
+            with path.open("rb") as stream:
+                extension = media_extension(stream.read(16), "image")
+                if extension not in {".png", ".jpg", ".webp"}:
+                    raise MediaError("Grok references must be PNG, JPEG or WebP.")
+                stream.seek(0)
+                data = base64.b64encode(stream.read()).decode("ascii")
+            mime = {".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp"}[extension]
+            refs.append({"type": "image_url", "url": f"data:{mime};base64,{data}"})
+        if refs:
+            fields["image" if len(refs) == 1 else "images"] = refs[0] if len(refs) == 1 else refs
+        return ("images/edits" if refs else "images/generations"), fields, []
     files = [("image" if len(images) == 1 else "image[]", path) for path in images]
     if args.mask:
         files.append(("mask", local_file(args.mask)))
@@ -794,6 +825,9 @@ def execute(args) -> dict:
                 "background": option_spec(profile, "background"),
                 "output_format": option_spec(profile, "output_format"),
             }
+            for name in ("aspect_ratio", "resolution"):
+                if name in profile:
+                    entry[name] = option_spec(profile, name)
             if profile.get("note"):
                 entry["note"] = profile["note"]
             entries.append(entry)
@@ -805,7 +839,7 @@ def execute(args) -> dict:
         prepared = image_payload(args) if args.command == "image" else video_payload(args)
         if args.dry_run:
             path, fields, files = prepared
-            return {"dry_run": True, "method": "POST", "endpoint": api_base(base) + "/" + path if base else "<RELAY_BASE_URL>/v1/" + path, "encoding": "multipart" if files or getattr(args, "encoding", "auto") == "multipart" else "json", "body": fields, "files": [{"field": name, "path": str(path)} for name, path in files], "authorization": "Bearer [RELAY_API_KEY]"}
+            return {"dry_run": True, "method": "POST", "endpoint": api_base(base) + "/" + path if base else "<RELAY_BASE_URL>/v1/" + path, "encoding": "multipart" if files or getattr(args, "encoding", "auto") == "multipart" else "json", "body": redact(fields) if catalog["image_models"].get(fields["model"], {}).get("protocol") == "grok-image" else fields, "files": [{"field": name, "path": str(path)} for name, path in files], "authorization": "Bearer [RELAY_API_KEY]"}
     if not base or not key:
         raise MediaError("Configure RELAY_BASE_URL and RELAY_API_KEY, or use --base-url with RELAY_API_KEY. Store the key locally; do not paste it into chat.")
     client = Client(base, key, args.timeout, no_proxy=args.no_proxy)
@@ -861,6 +895,13 @@ def execute(args) -> dict:
         unexpected = sorted({size for size in reported if expected and size != expected})
         if unexpected:
             result["warnings"] = [f"Requested {expected} but the relay returned {', '.join(unexpected)}; the model ignored the size parameter."]
+        ratio = fields.get("aspect_ratio")
+        if catalog["image_models"].get(fields["model"], {}).get("protocol") == "grok-image" and ratio and ratio != "auto":
+            w, h = map(float, ratio.split(":"))
+            mismatches = [f"{x}x{y}" for dim in dimensions if dim for x, y in [dim]
+                          if y and not math.isclose(x / y, w / h, rel_tol=0.01)]
+            if mismatches:
+                result["warnings"] = [f"Requested aspect ratio {ratio}; delivered {', '.join(mismatches)}."]
         save_json(directory / "result.json", result, key)
         return result
     if args.command == "video":
@@ -923,6 +964,8 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("--image", action="append", default=[], help="Local reference image; repeat for multiple inputs")
             command.add_argument("--mask")
             command.add_argument("--n", type=positive_int, default=1)
+            command.add_argument("--aspect-ratio")
+            command.add_argument("--resolution", type=str.lower)
             command.add_argument("--quality")
             command.add_argument("--background")
             command.add_argument("--output-format", choices=("png", "jpeg", "webp"))
